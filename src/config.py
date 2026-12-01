@@ -52,6 +52,17 @@ VARIAVEL_VENTO = "wind_speed_100m"
 N_PONTOS_CLIMA = 20        # pontos representativos do parque eólico do NE (k-means)
 SEMENTE = 42
 
+# --- Previsão de vento (para usar sem vazamento na etapa 4) ----------------
+# Previsões arquivadas do modelo ECMWF IFS 0,25°. "previous_day2" é o valor que
+# foi previsto 48 h antes de cada hora; para o dia D+1 inteiro, todas essas
+# previsões já tinham sido emitidas no fim do dia D. A API só tem esse arquivo
+# a partir de março de 2024.
+URL_PREVIOUS_RUNS = "https://previous-runs-api.open-meteo.com/v1/forecast"
+MODELO_PREVISAO = "ecmwf_ifs025"
+INICIO_PREVISAO = "2024-03-08"
+VARIAVEIS_PREVISAO = ["wind_speed_100m_previous_day1", "wind_speed_100m_previous_day2"]
+DIR_CLIMA_PREV_RAW = DATA / "raw" / "openmeteo_previsao"
+
 # Os registros do ONS estão em horário de Brasília (UTC-3, sem horário de verão
 # desde 2019). A API é consultada em UTC e convertida para esse fuso.
 FUSO_ONS = "America/Sao_Paulo"

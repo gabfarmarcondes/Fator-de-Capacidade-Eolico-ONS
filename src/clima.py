@@ -132,10 +132,78 @@ def baixar_vento(pontos: pd.DataFrame, pausa_s: float = 3.0) -> None:
         time.sleep(pausa_s)
 
 
-def _resposta_valida(texto: str) -> bool:
+# --------------------------------------------------------------------------
+# Previsão de vento (Previous Runs API)
+# --------------------------------------------------------------------------
+def parametros_api_previsao(lat: float, lon: float) -> dict:
+    _, fim = _janela_utc()
+    return {
+        "latitude": f"{lat:.4f}",
+        "longitude": f"{lon:.4f}",
+        "start_date": C.INICIO_PREVISAO,
+        "end_date": fim,
+        "hourly": ",".join(C.VARIAVEIS_PREVISAO),
+        "models": C.MODELO_PREVISAO,
+        "wind_speed_unit": "ms",
+        "timezone": "GMT",
+    }
+
+
+def arquivo_cache_previsao(lat: float, lon: float):
+    _, fim = _janela_utc()
+    return (C.DIR_CLIMA_PREV_RAW /
+            f"{C.MODELO_PREVISAO}_wind_speed_100m_previous_runs_{lat:.4f}_{lon:.4f}_{C.INICIO_PREVISAO}_{fim}.json")
+
+
+def baixar_previsao(pontos: pd.DataFrame, pausa_s: float = 3.0) -> None:
+    """Baixa as previsões arquivadas de vento de cada ponto (com cache em disco)."""
+    import requests
+
+    C.DIR_CLIMA_PREV_RAW.mkdir(parents=True, exist_ok=True)
+    for p in pontos.itertuples():
+        destino = arquivo_cache_previsao(p.lat, p.lon)
+        if destino.exists() and _resposta_valida(destino.read_text(encoding="utf-8"), C.VARIAVEIS_PREVISAO[-1]):
+            continue
+        for tentativa in range(1, 6):
+            r = requests.get(C.URL_PREVIOUS_RUNS, params=parametros_api_previsao(p.lat, p.lon), timeout=180)
+            if r.status_code == 429:
+                print(f"{p.ponto_id}: limite da API atingido, aguardando 65 s")
+                time.sleep(65)
+                continue
+            if r.ok and _resposta_valida(r.text, C.VARIAVEIS_PREVISAO[-1]):
+                destino.write_text(r.text, encoding="utf-8")
+                print(f"{p.ponto_id}: previsão baixada ({len(r.content) / 1e3:.0f} kB)")
+                break
+            print(f"{p.ponto_id}: resposta inválida (tentativa {tentativa}): {r.text[:80]!r}")
+            time.sleep(10 * tentativa)
+        else:
+            raise RuntimeError(f"não foi possível baixar a previsão do ponto {p.ponto_id}")
+        time.sleep(pausa_s)
+
+
+def previsao_horaria(pontos: pd.DataFrame, variavel: str = "wind_speed_100m_previous_day2") -> pd.DataFrame:
+    """Tabela tidy ponto-hora da previsão de vento, em horário de Brasília."""
+    partes = []
+    for p in pontos.itertuples():
+        bruto = json.loads(arquivo_cache_previsao(p.lat, p.lon).read_text(encoding="utf-8"))
+        horas = pd.to_datetime(bruto["hourly"]["time"], utc=True)
+        partes.append(pd.DataFrame({
+            "ponto_id": p.ponto_id,
+            "din_instante": horas.tz_convert(C.FUSO_ONS).tz_localize(None),
+            "vento_100m_ms": pd.to_numeric(pd.Series(bruto["hourly"][variavel]), errors="coerce"),
+        }))
+    v = pd.concat(partes, ignore_index=True)
+    inicio = pd.Timestamp(C.INICIO_PREVISAO)
+    fim = pd.Timestamp(C.FIM) + pd.Timedelta(hours=23)
+    v = v[v["din_instante"].between(inicio, fim)]
+    v.loc[(v["vento_100m_ms"] < 0) | (v["vento_100m_ms"] > 50), "vento_100m_ms"] = np.nan
+    return v.reset_index(drop=True)
+
+
+def _resposta_valida(texto: str, variavel: str = C.VARIAVEL_VENTO) -> bool:
     try:
         bruto = json.loads(texto)
-        return len(bruto["hourly"]["time"]) == len(bruto["hourly"][C.VARIAVEL_VENTO]) > 0
+        return len(bruto["hourly"]["time"]) == len(bruto["hourly"][variavel]) > 0
     except (ValueError, KeyError, TypeError):
         return False
 

@@ -3,8 +3,8 @@
     "2022-01-01",
     "2026-10-31"
   ],
-  "python": "3.14.4",
-  "pandas": "3.1.1",
+  "python": "3.13.18",
+  "pandas": "3.0.5",
   "leitura_ons": {
     "arquivos": 58,
     "linhas_lidas": 8791056,
@@ -40,6 +40,13 @@
     "distancia_max_km": 113.9,
     "capacidade_ate_50km": 0.933
   },
+  "previsao_vento": {
+    "modelo": "ecmwf_ifs025",
+    "variavel": "wind_speed_100m_previous_day2",
+    "primeiro_dia": "2024-03-08",
+    "dias": 968,
+    "correlacao_com_vento_observado": 0.977
+  },
   "base_final": {
     "dias": 1765,
     "dias_qualidade_ok": 1765,
@@ -61,6 +68,8 @@
       "vento_100m_cubo",
       "vento_100m_desvio_entre_pontos",
       "pontos_clima",
+      "vento_previsto_100m_ms",
+      "vento_previsto_100m_cubo",
       "fim_de_semana",
       "feriado_nacional",
       "nome_feriado",

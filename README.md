@@ -79,6 +79,8 @@ Na primeira execução o vento é baixado da API (20 requisições, alguns minut
 - **Escala temporal:** a API é consultada em UTC e convertida para horário de Brasília antes de agregar por dia. O FC horário tem a maior correlação com o vento deslocado em −1 h e não em +3 h, o que confirma o fuso. A diferença de 1 h vem de o ONS publicar a média da hora e o ERA5 o valor instantâneo.
 - **Agregação:** para cada ponto calculam-se a média diária do vento e do vento ao cubo (a potência do vento cresce com v³). O índice do NE é a média dos pontos ponderada pela capacidade que cada ponto representa **naquele dia**, então acompanha a entrada de novas usinas.
 
+- **Previsão de vento:** para usar o clima na previsão sem vazamento, a base também traz a previsão de vento a 100 m do modelo ECMWF IFS 0,25°, da Previous Runs API do Open-Meteo (`previous_day2`: o valor previsto 48 h antes de cada hora). Para o dia D+1 inteiro, essas previsões já existiam no fim do dia D. O arquivo da API começa em 08/03/2024, então antes disso as colunas ficam vazias. As respostas ficam em `data/raw/openmeteo_previsao/` e passam pela mesma ponderação por capacidade.
+
 ### Integração com feriados (`holidays`)
 
 - Os feriados nacionais (categoria pública da biblioteca) são associados pela data. Inclui o Dia da Consciência Negra a partir de 2024, quando virou feriado nacional.
@@ -105,6 +107,7 @@ Não foram incluídos. O alvo é a fração da capacidade eólica efetivamente g
 | `vento_100m_ms` | vento médio a 100 m, ponderado pela capacidade (m/s) |
 | `vento_100m_cubo` | média de v³, ponderada pela capacidade (m³/s³) |
 | `vento_100m_desvio_entre_pontos` | dispersão do vento entre os pontos (m/s) |
+| `vento_previsto_100m_ms`, `vento_previsto_100m_cubo` | previsão de vento para o dia, feita 48 h antes (ECMWF); vazia antes de 08/03/2024 |
 | `pontos_clima` | pontos com usinas em operação no dia |
 | `fim_de_semana`, `feriado_nacional`, `nome_feriado`, `carnaval`, `dia_nao_util` | calendário |
 | `safra_ventos` | julho a outubro (H1) |
@@ -134,3 +137,24 @@ arquivos Parquet) e testa as hipóteses H1–H3. Ele usa as saídas da etapa 2, 
 - **O Sul é bem menos previsível que o Nordeste:** a correlação do FC com o dia anterior é de 0,48, contra 0,83 no NE.
 
 Como os dias vizinhos são parecidos (autocorrelação), os testes usam médias mensais, comparações dentro da mesma semana e bootstrap em blocos de 14 dias, em vez de tratar cada dia como independente.
+
+
+## Modelagem e Experimentos
+
+O notebook `notebooks/04_modelagem.ipynb` prevê, no fim do dia D, o FC eólico do NE do dia D+1. Os atributos são montados em `src/features.py`, e as divisões temporais, o tuning e as métricas ficam em `src/avaliacao.py`.
+
+- **Sem vazamento:** FC e vento observados entram só até o dia D; o calendário de D+1 é conhecido antes; o vento de D+1 entra apenas como previsão feita 48 h antes. O vento real de D+1 aparece só como "oráculo", uma referência do melhor caso, nunca como modelo válido.
+- **Validação temporal:** teste final em jan–out/2026; hiperparâmetros escolhidos com janela expansiva (validação em semestres anteriores a 2026), sem embaralhar os dias.
+- **Modelos:** baselines (repetir ontem, repetir a semana anterior), Regressão Ridge, Random Forest, LightGBM e TabPFN (a célula roda se o pacote `tabpfn` estiver instalado).
+
+| Resultado | MAE no teste (2026) |
+| --- | --- |
+| Baseline: repetir o FC de ontem | 0,048 |
+| Melhor modelo sem previsão de vento (Ridge, histórico + feriados + clima observado) | 0,042 |
+| **Modelo final: Ridge com previsão de vento, sem tendência** | **0,025** |
+| Oráculo (vento real de D+1, não válido) | 0,020 |
+
+- A previsão de vento é a fonte que mais ajuda; feriados e vento observado acrescentam pouco.
+- Ridge, Random Forest e LightGBM ficam estatisticamente empatados; a Ridge foi a melhor na validação e é a mais simples.
+- Modelos separados por dia da semana pioram; o modelo global fica.
+- Os maiores erros aparecem quando a previsão de vento erra, em dias de FC muito baixo e em domingos e segundas-feiras (efeito do corte de geração).
